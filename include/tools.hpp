@@ -1,4 +1,6 @@
 
+#include <cstdint>
+#include <vector>
 template <typename intTyp>
 struct por 
 {
@@ -22,4 +24,14 @@ uint32_t read_u32_be(const std::vector<uint8_t>& data, size_t pos)
            (static_cast<uint32_t>(data.at(pos + 1)) << 16) |
            (static_cast<uint32_t>(data.at(pos + 2)) << 8) |
            (static_cast<uint32_t>(data.at(pos + 3)));
+}
+void print_bytes(std::vector<uint8_t>& packet_)
+{
+    for (uint8_t byte : packet_) {
+        std::cout << std::hex
+                  << std::uppercase
+                  << std::setw(2)
+                  << std::setfill('0')
+                  << static_cast<int>(byte) << ' ';
+    }
 }

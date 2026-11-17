@@ -1,0 +1,22 @@
+#include <botan/auto_rng.h>
+#include <botan/certstor.h>
+#include <botan/certstor_system.h>
+#include <botan/tls.h>
+
+class Callbacks : public Botan::TLS::Callbacks {
+   public:
+      void tls_emit_data([[maybe_unused]] std::span<const uint8_t> data) override {
+         // send data to tls server, e.g., using BSD sockets or boost asio
+      }
+
+      void tls_record_received([[maybe_unused]] uint64_t seq_no,
+                               [[maybe_unused]] std::span<const uint8_t> data) override {
+         // process full TLS record received by tls server, e.g.,
+         // by passing it to the application
+      }
+
+      void tls_alert([[maybe_unused]] Botan::TLS::Alert alert) override {
+         // handle a tls alert received from the tls server
+      }
+};
+

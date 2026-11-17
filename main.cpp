@@ -3,6 +3,8 @@
 #include <asio.hpp>
 #include <asio/buffer.hpp>
 #include <asio/impl/read.hpp>
+#include <asio/io_context.hpp>
+#include <asio/ip/tcp.hpp>
 #include <cstdint>
 #include <cstdlib>
 #include <fstream>
@@ -13,81 +15,24 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
-#include "includes/tools.hpp"
-#include "includes/conf.hpp"
-
 
 using std::string;
+using std::vector; 
 
-void conf_parser(MmaFramerConfig& conf, string file_path)
-{
-    std::ifstream file(file_path);
-    if (!file.is_open()) {
-        std::cerr << "Не удолось открыть файл\n";
-        std::exit(EXIT_FAILURE); 
-    }
-    std::string line;
-    std::unordered_map<string, 
-        std::function<void(MmaFramerConfig&, uint32_t&)>> handler =
-    {
-        {"header_length", [](MmaFramerConfig& conf, uint32_t& value)
-            {conf.header_length = value;}},
+#include "include/tools.hpp"
+#include "include/conf.hpp"
+#include "include/parsers.hpp"
+#include "include/network.hpp"
+#include "include/tls.hpp"
 
-        {"big_bytes_config.payload", [](MmaFramerConfig& conf, uint32_t& value)
-            {conf.big_bytes_config.payload = value;}},
-        {"big_bytes_config.options", [](MmaFramerConfig& conf, uint32_t& value)
-            {conf.big_bytes_config.options = value;}},
-        {"big_bytes_config.req_id", [](MmaFramerConfig& conf, uint32_t& value)
-            {conf.big_bytes_config.route = value;}},
+#include <botan/auto_rng.h>
+#include <botan/certstor.h>
+#include <botan/certstor_system.h>
+#include <botan/tls.h>
+#include <botan/hex.h>
 
-        {"body_orders.payload", [](MmaFramerConfig& conf, uint32_t& value)
-            {conf.body_orders.payload = value;}},
-        {"body_orders.options", [](MmaFramerConfig& conf, uint32_t& value)
-            {conf.body_orders.options = value;}},
-        {"body_orders.route", [](MmaFramerConfig& conf, uint32_t& value)
-            {conf.body_orders.route = value;}},
 
-        {"max_message_length", [](MmaFramerConfig& conf, uint32_t& value)
-            {conf.max_message_length = value;}},
 
-        {"opcode_pos", [](MmaFramerConfig& conf, uint32_t& value)
-            {conf.opcode_pos = value;}},
-
-        {"options_count_pos", [](MmaFramerConfig& conf, uint32_t& value)
-            {conf.options_count_pos = value;}},
-
-        {"options_key_first", [](MmaFramerConfig& conf, uint32_t& value)
-            {conf.options_key_first = value;}},
-
-        {"options_len_order", [](MmaFramerConfig& conf, uint32_t& value)
-            {conf.options_len_order = value;}},
-        
-        {"payload_len_order", [](MmaFramerConfig& conf, uint32_t& value)
-            {conf.payload_len_order = value;}},
-
-        {"req_id_order", [](MmaFramerConfig& conf, uint32_t& value)
-            {conf.req_id_order = value;}},
-
-        {"route_len_pos", [](MmaFramerConfig& conf, uint32_t& value)
-            {conf.route_len_pos = value;}},
-
-        {"version_pos", [](MmaFramerConfig& conf, uint32_t& value)
-            {conf.version_pos = value;}}
-    };
-
-    while (std::getline(file, line)) 
-    {
-        std::istringstream iss(line);
-        string key;
-        uint32_t value;
-        iss >> key >> value;
-
-        auto it = handler.find(key);
-        it->second(conf, value);
-        
-    }
-
-};
 std::vector<uint8_t> test_packet()
 {
     const string route = "POW";
@@ -113,58 +58,14 @@ std::vector<uint8_t> test_packet()
     // Print packet
     std::cout << "POW test packet (" << packet.size() << " bytes):\n";
 
-    for (uint8_t byte : packet) {
-        std::cout << std::hex
-                  << std::uppercase
-                  << std::setw(2)
-                  << std::setfill('0')
-                  << static_cast<int>(byte) << ' ';
-    }
+    print_bytes(packet);
 
     std::cout << std::dec << '\n';
 
     return packet;
 }
 
-void connect_(MmaFramerConfig& conf, string ip, uint16_t port, std::vector<uint8_t>& packet)
-{
-    asio::io_context io;
 
-    asio::ip::tcp::socket socket(io);
-
-    try 
-    {
-        socket.connect({
-            asio::ip::make_address(ip),
-            port
-        });
-    } 
-    catch (...) 
-    {
-        std::cerr << "\n\nневерный ip или port \n";
-        std::cerr << "ip:   " << ip << "\n";
-        std::cerr << "port:    " << port << "\n\n\n";
-        
-        std::exit(EXIT_FAILURE); 
-    }
-
-    asio::write(socket, asio::buffer(packet));
-    std::vector<uint8_t> header(conf.header_length);
-
-    asio::read(socket, asio::buffer(header));
-
-    uint32_t payload_len = read_u32_be(header,  header.size() - 12 + 4 * (conf.big_bytes_config.payload - 1));
-
-    std::vector<uint8_t> response(payload_len);
-
-    asio::read(socket, asio::buffer(response));
-
-    for (uint8_t byte : response) {
-        std::cout << static_cast<char>(byte);
-    }
-
-    std::cout << '\n';
-}
 
 std::vector<uint8_t> new_packet(MmaFramerConfig& conf, uint8_t opcode, uint32_t req_id, string route,
                 string payload, string options){
@@ -213,13 +114,7 @@ std::vector<uint8_t> new_packet(MmaFramerConfig& conf, uint8_t opcode, uint32_t 
     // Print packet
     std::cout << "отправлен пакет (" << packet_.size() << " bytes):\n";
 
-    for (uint8_t byte : packet_) {
-        std::cout << std::hex
-                  << std::uppercase
-                  << std::setw(2)
-                  << std::setfill('0')
-                  << static_cast<int>(byte) << ' ';
-    }
+    print_bytes(packet_);
 
     std::cout << std::dec << '\n';
 
@@ -228,14 +123,32 @@ std::vector<uint8_t> new_packet(MmaFramerConfig& conf, uint8_t opcode, uint32_t 
 
 int main() {
     std::cout << "\n";
+    
+    //Botan::AutoSeeded_RNG rng;
+
+    std::cout << "\n";
+/*
+    // ХПЧ
+    std::vector<uint8_t> client_hello =
+        generate_client_hello("mma_server.com", 8080);
+    print_bytes(client_hello);
+    
+    // хпч
+*/
 
     MmaFramerConfig conf;
     conf_parser(conf, "framer.cfg");
+
+    TlsNetwork tls("0.0.0.0", 8080, conf, "mma.local", "/home/bichanus/tls-cert/fullchain.pem");
+    
+    tls.complete_tls_handshake();
+
     std::vector<uint8_t> packet(29, 5);
     packet = new_packet(conf, 2, 1, "POW", "21", "");
 
-    connect_(conf, "0.0.0.0", 8080, packet);
+    tls.send_packet(packet);
     
+    std::cout << "\n" << tls.HPChResponse(tls.decrypt_response());
 
     return 0;
 }
