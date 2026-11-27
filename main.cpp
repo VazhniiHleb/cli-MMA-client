@@ -24,6 +24,7 @@ using std::vector;
 #include "include/parsers.hpp"
 #include "include/network.hpp"
 #include "include/tls.hpp"
+#include "include/sli.hpp"
 
 #include <botan/auto_rng.h>
 #include <botan/certstor.h>
@@ -66,9 +67,11 @@ std::vector<uint8_t> test_packet()
 }
 
 
-
-std::vector<uint8_t> new_packet(MmaFramerConfig& conf, uint8_t opcode, uint32_t req_id, string route,
-                string payload, string options){
+/*
+std::vector<uint8_t> new_packet(
+        MmaFramerConfig& conf, uint8_t opcode, uint32_t req_id, 
+        string route, string payload, string options)
+{
 
     std::vector<uint8_t> packet_;
     
@@ -120,31 +123,32 @@ std::vector<uint8_t> new_packet(MmaFramerConfig& conf, uint8_t opcode, uint32_t 
 
     return packet_;
 }
-
-int main() {
-    std::cout << "\n";
-    
-    //Botan::AutoSeeded_RNG rng;
-
-    std::cout << "\n";
-/*
-    // ХПЧ
-    std::vector<uint8_t> client_hello =
-        generate_client_hello("mma_server.com", 8080);
-    print_bytes(client_hello);
-    
-    // хпч
 */
 
-    MmaFramerConfig conf;
-    conf_parser(conf, "framer.cfg");
+int main(int argc, char* argv[]) {
 
-    TlsNetwork tls("0.0.0.0", 8080, conf, "mma.local", "/home/bichanus/tls-cert/fullchain.pem");
+    CLIParser cli(argc, argv);
+    
+    std::cout << "\n\n";
+
+    MmaFramerConfig conf;
+
+    conf_parser(conf, cli.get("conf-patch", "framer.cfg"));
+
+    TlsNetwork tls(
+
+         cli.get("ip", "127.0.0.1"), 
+         static_cast<uint16_t>(std::stoi(cli.get("port", "8080"))),
+         conf,
+         cli.get("host-name", "mma.local"),
+         cli.get("cert", "/home/bichanus/tls-cert/fullchain.pem")
+
+         );
     
     tls.complete_tls_handshake();
 
-    std::vector<uint8_t> packet(29, 5);
-    packet = new_packet(conf, 2, 1, "POW", "21", "");
+    std::vector<uint8_t> packet;
+    packet = new_packet(conf, 2, 1, "POW", "21", {{"pow", "2"}});
 
     tls.send_packet(packet);
     

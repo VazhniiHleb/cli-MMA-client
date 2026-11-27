@@ -1,0 +1,767 @@
+[1mdiff --git a/CMakeLists.txt b/CMakeLists.txt[m
+[1mindex 1ee4e55..5a2153f 100644[m
+[1m--- a/CMakeLists.txt[m
+[1m+++ b/CMakeLists.txt[m
+[36m@@ -5,10 +5,12 @@[m [mset(CMAKE_CXX_STANDARD 20)[m
+ set(CMAKE_CXX_STANDARD_REQUIRED ON)[m
+ [m
+ find_package(Threads REQUIRED)[m
+[32m+[m[32mfind_package(Botan 3 REQUIRED)[m
+ [m
+ add_executable(MMA_client main.cpp)[m
+ [m
+ target_link_libraries(MMA_client PRIVATE Threads::Threads)[m
+[32m+[m[32mtarget_link_libraries(MMA_client PRIVATE Botan::Botan)[m
+ [m
+ if(WIN32)[m
+     target_link_libraries(MMA_client PRIVATE ws2_32)[m
+[1mdiff --git a/includes/conf.hpp b/include/conf.hpp[m
+[1msimilarity index 100%[m
+[1mrename from includes/conf.hpp[m
+[1mrename to include/conf.hpp[m
+[1mdiff --git a/include/network.hpp b/include/network.hpp[m
+[1mnew file mode 100644[m
+[1mindex 0000000..94e88b0[m
+[1m--- /dev/null[m
+[1m+++ b/include/network.hpp[m
+[36m@@ -0,0 +1,72 @@[m
+[32m+[m
+[32m+[m[32m#include <cstdint>[m
+[32m+[m[32mclass Network[m[41m [m
+[32m+[m[32m{[m
+[32m+[m[32m    private:[m
+[32m+[m[32m        asio::io_context io;[m
+[32m+[m[32m        MmaFramerConfig conf;[m
+[32m+[m[32m    protected:[m
+[32m+[m[32m        asio::ip::tcp::socket socket;[m
+[32m+[m
+[32m+[m[32m    public:[m
+[32m+[m[32m        Network(string ip, uint16_t port, MmaFramerConfig conf_) : socket(io)[m
+[32m+[m[32m        {[m
+[32m+[m[32m            conf = conf_;[m
+[32m+[m
+[32m+[m[32m            try[m[41m [m
+[32m+[m[32m            {[m
+[32m+[m[32m                socket.connect({[m
+[32m+[m[32m                    asio::ip::make_address(ip),[m
+[32m+[m[32m                    port[m
+[32m+[m[32m                });[m
+[32m+[m[32m            }[m[41m [m
+[32m+[m[32m            catch (const asio::system_error& e)[m
+[32m+[m[32m            {[m
+[32m+[m[32m                std::cerr << "Connection error: "[m
+[32m+[m[32m                          << e.what() << '\n';[m
+[32m+[m[32m                std::exit(EXIT_FAILURE);[m
+[32m+[m[32m            }[m
+[32m+[m
+[32m+[m[32m        }[m
+[32m+[m
+[32m+[m[32m        void send_packet(vector<uint8_t> packet)[m
+[32m+[m[32m        {[m
+[32m+[m
+[32m+[m[32m            asio::write(socket, asio::buffer(packet));[m
+[32m+[m
+[32m+[m[32m        }[m
+[32m+[m
+[32m+[m[32m        string get_response()[m
+[32m+[m[32m        {[m
+[32m+[m[32m            std::vector<uint8_t> header(conf.header_length);[m
+[32m+[m
+[32m+[m[32m            asio::read(socket, asio::buffer(header));[m
+[32m+[m
+[32m+[m[32m            uint32_t payload_len = read_u32_be(header,  header.size() - 12 + 4 * (conf.big_bytes_config.payload - 1));[m
+[32m+[m
+[32m+[m[32m            std::vector<uint8_t> response(payload_len);[m
+[32m+[m
+[32m+[m[32m            asio::read(socket, asio::buffer(response));[m
+[32m+[m
+[32m+[m[32m            string response_;[m
+[32m+[m[32m            for (uint8_t byte : response) {[m
+[32m+[m[32m                response_ += static_cast<char>(byte);[m
+[32m+[m[32m            }[m
+[32m+[m
+[32m+[m[32m            return response_;[m
+[32m+[m[32m        }[m
+[32m+[m
+[32m+[m[32m        string HPChResponse(vector<uint8_t> packet)[m
+[32m+[m[32m        {[m
+[32m+[m[32m            std::vector<uint8_t> response(packet.begin() + conf.header_length,[m[41m [m
+[32m+[m[32m                    packet.end());[m
+[32m+[m
+[32m+[m[32m            string response_;[m
+[32m+[m[32m            for (uint8_t byte : response) {[m
+[32m+[m[32m                response_ += static_cast<char>(byte);[m
+[32m+[m[32m            }[m
+[32m+[m
+[32m+[m[32m            return response_;[m
+[32m+[m[32m        }[m
+[32m+[m
+[32m+[m[32m};[m
+[1mdiff --git a/include/parsers.hpp b/include/parsers.hpp[m
+[1mnew file mode 100644[m
+[1mindex 0000000..7af7e20[m
+[1m--- /dev/null[m
+[1m+++ b/include/parsers.hpp[m
+[36m@@ -0,0 +1,70 @@[m
+[32m+[m
+[32m+[m[32mvoid conf_parser(MmaFramerConfig& conf, string file_path)[m
+[32m+[m[32m{[m
+[32m+[m[32m    std::ifstream file(file_path);[m
+[32m+[m[32m    if (!file.is_open()) {[m
+[32m+[m[32m        std::cerr << "Не удолось открыть файл\n";[m
+[32m+[m[32m        std::exit(EXIT_FAILURE);[m[41m [m
+[32m+[m[32m    }[m
+[32m+[m[32m    std::string line;[m
+[32m+[m[32m    std::unordered_map<string,[m[41m [m
+[32m+[m[32m        std::function<void(MmaFramerConfig&, uint32_t&)>> handler =[m
+[32m+[m[32m    {[m
+[32m+[m[32m        {"header_length", [](MmaFramerConfig& conf, uint32_t& value)[m
+[32m+[m[32m            {conf.header_length = value;}},[m
+[32m+[m
+[32m+[m[32m        {"big_bytes_config.payload", [](MmaFramerConfig& conf, uint32_t& value)[m
+[32m+[m[32m            {conf.big_bytes_config.payload = value;}},[m
+[32m+[m[32m        {"big_bytes_config.options", [](MmaFramerConfig& conf, uint32_t& value)[m
+[32m+[m[32m            {conf.big_bytes_config.options = value;}},[m
+[32m+[m[32m        {"big_bytes_config.req_id", [](MmaFramerConfig& conf, uint32_t& value)[m
+[32m+[m[32m            {conf.big_bytes_config.route = value;}},[m
+[32m+[m
+[32m+[m[32m        {"body_orders.payload", [](MmaFramerConfig& conf, uint32_t& value)[m
+[32m+[m[32m            {conf.body_orders.payload = value;}},[m
+[32m+[m[32m        {"body_orders.options", [](MmaFramerConfig& conf, uint32_t& value)[m
+[32m+[m[32m            {conf.body_orders.options = value;}},[m
+[32m+[m[32m        {"body_orders.route", [](MmaFramerConfig& conf, uint32_t& value)[m
+[32m+[m[32m            {conf.body_orders.route = value;}},[m
+[32m+[m
+[32m+[m[32m        {"max_message_length", [](MmaFramerConfig& conf, uint32_t& value)[m
+[32m+[m[32m            {conf.max_message_length = value;}},[m
+[32m+[m
+[32m+[m[32m        {"opcode_pos", [](MmaFramerConfig& conf, uint32_t& value)[m
+[32m+[m[32m            {conf.opcode_pos = value;}},[m
+[32m+[m
+[32m+[m[32m        {"options_count_pos", [](MmaFramerConfig& conf, uint32_t& value)[m
+[32m+[m[32m            {conf.options_count_pos = value;}},[m
+[32m+[m
+[32m+[m[32m        {"options_key_first", [](MmaFramerConfig& conf, uint32_t& value)[m
+[32m+[m[32m            {conf.options_key_first = value;}},[m
+[32m+[m
+[32m+[m[32m        {"options_len_order", [](MmaFramerConfig& conf, uint32_t& value)[m
+[32m+[m[32m            {conf.options_len_order = value;}},[m
+[32m+[m[41m        [m
+[32m+[m[32m        {"payload_len_order", [](MmaFramerConfig& conf, uint32_t& value)[m
+[32m+[m[32m            {conf.payload_len_order = value;}},[m
+[32m+[m
+[32m+[m[32m        {"req_id_order", [](MmaFramerConfig& conf, uint32_t& value)[m
+[32m+[m[32m            {conf.req_id_order = value;}},[m
+[32m+[m
+[32m+[m[32m        {"route_len_pos", [](MmaFramerConfig& conf, uint32_t& value)[m
+[32m+[m[32m            {conf.route_len_pos = value;}},[m
+[32m+[m
+[32m+[m[32m        {"version_pos", [](MmaFramerConfig& conf, uint32_t& value)[m
+[32m+[m[32m            {conf.version_pos = value;}}[m
+[32m+[m[32m    };[m
+[32m+[m
+[32m+[m[32m    while (std::getline(file, line))[m[41m [m
+[32m+[m[32m    {[m
+[32m+[m[32m        std::istringstream iss(line);[m
+[32m+[m[32m        string key;[m
+[32m+[m[32m        uint32_t value;[m
+[32m+[m[32m        iss >> key >> value;[m
+[32m+[m
+[32m+[m[32m        auto it = handler.find(key);[m
+[32m+[m[32m        it->second(conf, value);[m
+[32m+[m[41m        [m
+[32m+[m[32m    }[m
+[32m+[m
+[32m+[m[32m};[m
+[1mdiff --git a/include/tls b/include/tls[m
+[1mnew file mode 100644[m
+[1mindex 0000000..4bf7e76[m
+[1m--- /dev/null[m
+[1m+++ b/include/tls[m
+[36m@@ -0,0 +1,22 @@[m
+[32m+[m[32m#include <botan/auto_rng.h>[m
+[32m+[m[32m#include <botan/certstor.h>[m
+[32m+[m[32m#include <botan/certstor_system.h>[m
+[32m+[m[32m#include <botan/tls.h>[m
+[32m+[m
+[32m+[m[32mclass Callbacks : public Botan::TLS::Callbacks {[m
+[32m+[m[32m   public:[m
+[32m+[m[32m      void tls_emit_data([[maybe_unused]] std::span<const uint8_t> data) override {[m
+[32m+[m[32m         // send data to tls server, e.g., using BSD sockets or boost asio[m
+[32m+[m[32m      }[m
+[32m+[m
+[32m+[m[32m      void tls_record_received([[maybe_unused]] uint64_t seq_no,[m
+[32m+[m[32m                               [[maybe_unused]] std::span<const uint8_t> data) override {[m
+[32m+[m[32m         // process full TLS record received by tls server, e.g.,[m
+[32m+[m[32m         // by passing it to the application[m
+[32m+[m[32m      }[m
+[32m+[m
+[32m+[m[32m      void tls_alert([[maybe_unused]] Botan::TLS::Alert alert) override {[m
+[32m+[m[32m         // handle a tls alert received from the tls server[m
+[32m+[m[32m      }[m
+[32m+[m[32m};[m
+[32m+[m
+[1mdiff --git a/include/tls.hpp b/include/tls.hpp[m
+[1mnew file mode 100644[m
+[1mindex 0000000..cb6ff65[m
+[1m--- /dev/null[m
+[1m+++ b/include/tls.hpp[m
+[36m@@ -0,0 +1,312 @@[m
+[32m+[m[32m#pragma once[m
+[32m+[m
+[32m+[m[32m#include <deque>[m
+[32m+[m[32m#include <algorithm>[m
+[32m+[m[32m#include <stdexcept>[m
+[32m+[m[32m#include <span>[m
+[32m+[m[32m#include <asio/read.hpp>[m
+[32m+[m[32m#include <asio/write.hpp>[m
+[32m+[m[32m#include <asio/buffer.hpp>[m
+[32m+[m[32m#include <asio/impl/read.hpp>[m
+[32m+[m[32m#include <asio/registered_buffer.hpp>[m
+[32m+[m[32m#include <botan/auto_rng.h>[m
+[32m+[m[32m#include <botan/certstor.h>[m
+[32m+[m[32m#include <botan/certstor_system.h>[m
+[32m+[m[32m#include <botan/credentials_manager.h>[m
+[32m+[m[32m#include <botan/tls.h>[m
+[32m+[m[32m#include <botan/tls_client.h>[m
+[32m+[m[32m#include <botan/tls_policy.h>[m
+[32m+[m[32m#include <botan/x509cert.h>[m
+[32m+[m
+[32m+[m[32m#include <cstdint>[m
+[32m+[m[32m#include <memory>[m
+[32m+[m[32m#include <string>[m
+[32m+[m[32m#include <vector>[m
+[32m+[m
+[32m+[m[32m// Перехватываем исходящие данные TLS[m
+[32m+[m[32mclass ClientHelloCallbacks final : public Botan::TLS::Callbacks {[m
+[32m+[m[32mpublic:[m
+[32m+[m[32m    // Зашифрованные исходящие TLS-данные[m
+[32m+[m[32m    std::vector<uint8_t> output;[m
+[32m+[m
+[32m+[m[32m    // Расшифрованные входящие application data records[m
+[32m+[m[32m    std::deque<std::vector<uint8_t>> received;[m
+[32m+[m
+[32m+[m[32m    std::string last_alert;[m
+[32m+[m
+[32m+[m[32m    void tls_emit_data(std::span<const uint8_t> data) override {[m
+[32m+[m[32m        output.insert(output.end(), data.begin(), data.end());[m
+[32m+[m[32m    }[m
+[32m+[m
+[32m+[m[32m    void tls_record_received([m
+[32m+[m[32m        uint64_t,[m
+[32m+[m[32m        std::span<const uint8_t> data[m
+[32m+[m[32m    ) override {[m
+[32m+[m[32m        received.emplace_back(data.begin(), data.end());[m
+[32m+[m[32m    }[m
+[32m+[m
+[32m+[m[32m    void tls_alert(Botan::TLS::Alert alert) override {[m
+[32m+[m[32m        last_alert = alert.type_string();[m
+[32m+[m[32m    }[m
+[32m+[m
+[32m+[m[32m    std::vector<uint8_t> take_output() {[m
+[32m+[m[32m        std::vector<uint8_t> result;[m
+[32m+[m[32m        result.swap(output);[m
+[32m+[m[32m        return result;[m
+[32m+[m[32m    }[m
+[32m+[m
+[32m+[m[32m    std::vector<uint8_t> take_received() {[m
+[32m+[m[32m        if (received.empty()) {[m
+[32m+[m[32m            return {};[m
+[32m+[m[32m        }[m
+[32m+[m
+[32m+[m[32m        auto result = std::move(received.front());[m
+[32m+[m[32m        received.pop_front();[m
+[32m+[m
+[32m+[m[32m        return result;[m
+[32m+[m[32m    }[m
+[32m+[m[32m};[m
+[32m+[m
+[32m+[m[32m// Хранилище доверенных сертификатов:[m
+[32m+[m[32m// системное + (опционально) свой самоподписанный сертификат / CA из файла[m
+[32m+[m[32mclass ClientCredentials final : public Botan::Credentials_Manager {[m
+[32m+[m[32mpublic:[m
+[32m+[m[32m    explicit ClientCredentials(const std::string& trusted_cert_path = "")[m
+[32m+[m[32m    {[m
+[32m+[m[32m        if (!trusted_cert_path.empty()) {[m
+[32m+[m[32m            custom_store.add_certificate([m
+[32m+[m[32m                Botan::X509_Certificate(trusted_cert_path)[m
+[32m+[m[32m            );[m
+[32m+[m[32m        }[m
+[32m+[m[32m    }[m
+[32m+[m
+[32m+[m[32m    std::vector<Botan::Certificate_Store*>[m
+[32m+[m[32m    trusted_certificate_authorities([m
+[32m+[m[32m        const std::string&,[m
+[32m+[m[32m        const std::string&[m
+[32m+[m[32m    ) override {[m
+[32m+[m[32m        return { &custom_store, &cert_store };[m
+[32m+[m[32m    }[m
+[32m+[m
+[32m+[m[32mprivate:[m
+[32m+[m[32m    Botan::System_Certificate_Store cert_store;[m
+[32m+[m[32m    Botan::Certificate_Store_In_Memory custom_store;[m
+[32m+[m[32m};[m
+[32m+[m
+[32m+[m[32m// Генерируем и возвращаем исходящие байты при запуске TLS handshake[m
+[32m+[m[32minline std::vector<uint8_t> generate_client_hello([m
+[32m+[m[32m    const std::string& hostname,[m
+[32m+[m[32m    uint16_t port = 443[m
+[32m+[m[32m) {[m
+[32m+[m[32m    auto callbacks = std::make_shared<ClientHelloCallbacks>();[m
+[32m+[m[32m    auto rng = std::make_shared<Botan::AutoSeeded_RNG>();[m
+[32m+[m
+[32m+[m[32m    auto session_manager =[m
+[32m+[m[32m        std::make_shared<Botan::TLS::Session_Manager_In_Memory>(rng);[m
+[32m+[m
+[32m+[m[32m    auto credentials = std::make_shared<ClientCredentials>();[m
+[32m+[m[32m    auto policy = std::make_shared<Botan::TLS::Default_Policy>();[m
+[32m+[m
+[32m+[m[32m    {[m
+[32m+[m[32m        Botan::TLS::Client client([m
+[32m+[m[32m            callbacks,[m
+[32m+[m[32m            session_manager,[m
+[32m+[m[32m            credentials,[m
+[32m+[m[32m            policy,[m
+[32m+[m[32m            rng,[m
+[32m+[m[32m            Botan::TLS::Server_Information(hostname, port),[m
+[32m+[m[32m            Botan::TLS::Protocol_Version::TLS_V13[m
+[32m+[m[32m        );[m
+[32m+[m
+[32m+[m[32m        // Конструктор Client запускает handshake.[m
+[32m+[m[32m        // tls_emit_data сохраняет отправляемые TLS-байты.[m
+[32m+[m[32m    }[m
+[32m+[m
+[32m+[m[32m    return callbacks->output;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m
+[32m+[m[32mclass TlsNetwork : public Network[m
+[32m+[m[32m{[m
+[32m+[m[32mprivate:[m
+[32m+[m[32m    std::shared_ptr<ClientHelloCallbacks> callbacks;[m
+[32m+[m[32m    std::shared_ptr<Botan::AutoSeeded_RNG> rng;[m
+[32m+[m
+[32m+[m[32m    std::shared_ptr<Botan::TLS::Session_Manager_In_Memory> session_manager;[m
+[32m+[m[32m    std::shared_ptr<ClientCredentials> credentials;[m
+[32m+[m[32m    std::shared_ptr<Botan::TLS::Default_Policy> policy;[m
+[32m+[m
+[32m+[m[32m    std::unique_ptr<Botan::TLS::Client> tls_client;[m
+[32m+[m
+[32m+[m[32m    // Читаем один полный TLS Record из TCP[m
+[32m+[m[32m    std::vector<uint8_t> read_tls_record()[m
+[32m+[m[32m    {[m
+[32m+[m[32m        uint8_t header[5];[m
+[32m+[m
+[32m+[m[32m        asio::read(socket, asio::buffer(header, 5));[m
+[32m+[m
+[32m+[m[32m        uint16_t length =[m
+[32m+[m[32m            (static_cast<uint16_t>(header[3]) << 8) |[m
+[32m+[m[32m            static_cast<uint16_t>(header[4]);[m
+[32m+[m
+[32m+[m[32m        if (length > 18432) {[m
+[32m+[m[32m            throw std::runtime_error("TLS record too large");[m
+[32m+[m[32m        }[m
+[32m+[m
+[32m+[m[32m        std::vector<uint8_t> record(5 + length);[m
+[32m+[m
+[32m+[m[32m        std::copy(header, header + 5, record.begin());[m
+[32m+[m
+[32m+[m[32m        if (length > 0) {[m
+[32m+[m[32m            asio::read([m
+[32m+[m[32m                socket,[m
+[32m+[m[32m                asio::buffer(record.data() + 5, length)[m
+[32m+[m[32m            );[m
+[32m+[m[32m        }[m
+[32m+[m
+[32m+[m[32m        return record;[m
+[32m+[m[32m    }[m
+[32m+[m
+[32m+[m[32m    // Отправляем всё, что Botan сформировал через callback[m
+[32m+[m[32m    void flush_tls_output()[m
+[32m+[m[32m    {[m
+[32m+[m[32m        auto data = callbacks->take_output();[m
+[32m+[m
+[32m+[m[32m        if (!data.empty()) {[m
+[32m+[m[32m            asio::write(socket, asio::buffer(data));[m
+[32m+[m[32m        }[m
+[32m+[m[32m    }[m
+[32m+[m
+[32m+[m[32m    // Передаём запись в Botan; при ошибке TLS отправляем alert серверу[m
+[32m+[m[32m    // и превращаем исключение Botan в понятный runtime_error[m
+[32m+[m[32m    void feed_record(const std::vector<uint8_t>& record)[m
+[32m+[m[32m    {[m
+[32m+[m[32m        try {[m
+[32m+[m[32m            tls_client->received_data([m
+[32m+[m[32m                std::span<const uint8_t>(record.data(), record.size())[m
+[32m+[m[32m            );[m
+[32m+[m[32m        } catch (const Botan::TLS::TLS_Exception& e) {[m
+[32m+[m[32m            try { flush_tls_output(); } catch (...) {}[m
+[32m+[m[32m            throw std::runtime_error([m
+[32m+[m[32m                std::string("TLS error: ") + e.what()[m
+[32m+[m[32m            );[m
+[32m+[m[32m        }[m
+[32m+[m[32m    }[m
+[32m+[m
+[32m+[m[32mpublic:[m
+[32m+[m
+[32m+[m[32m    // ip, port       - куда открывается TCP-соединение (Network)[m
+[32m+[m[32m    // server_name    - имя, которое проверяется по сертификату (SNI + SAN/CN),[m
+[32m+[m[32m    //                  может отличаться от ip[m
+[32m+[m[32m    // trusted_cert   - путь к fullchain.pem (самоподписанный сертификат[m
+[32m+[m[32m    //                  или CA сервера); пустая строка = только системное хранилище[m
+[32m+[m[32m    TlsNetwork([m
+[32m+[m[32m        string ip,[m
+[32m+[m[32m        uint16_t port,[m
+[32m+[m[32m        MmaFramerConfig conf,[m
+[32m+[m[32m        const std::string& server_name,[m
+[32m+[m[32m        const std::string& trusted_cert = ""[m
+[32m+[m[32m    )[m
+[32m+[m[32m        : Network(ip, port, conf)[m
+[32m+[m[32m    {[m
+[32m+[m[32m        callbacks = std::make_shared<ClientHelloCallbacks>();[m
+[32m+[m[32m        rng = std::make_shared<Botan::AutoSeeded_RNG>();[m
+[32m+[m
+[32m+[m[32m        session_manager =[m
+[32m+[m[32m            std::make_shared<Botan::TLS::Session_Manager_In_Memory>(rng);[m
+[32m+[m
+[32m+[m[32m        credentials = std::make_shared<ClientCredentials>(trusted_cert);[m
+[32m+[m[32m        policy = std::make_shared<Botan::TLS::Default_Policy>();[m
+[32m+[m
+[32m+[m[32m        tls_client = std::make_unique<Botan::TLS::Client>([m
+[32m+[m[32m            callbacks,[m
+[32m+[m[32m            session_manager,[m
+[32m+[m[32m            credentials,[m
+[32m+[m[32m            policy,[m
+[32m+[m[32m            rng,[m
+[32m+[m[32m            Botan::TLS::Server_Information(server_name, port),[m
+[32m+[m[32m            Botan::TLS::Protocol_Version::TLS_V13[m
+[32m+[m[32m        );[m
+[32m+[m
+[32m+[m[32m        // Отправляем ClientHello[m
+[32m+[m[32m        flush_tls_output();[m
+[32m+[m[32m    }[m
+[32m+[m
+[32m+[m[32m    // Завершение TLS handshake[m
+[32m+[m[32m    void complete_tls_handshake()[m
+[32m+[m[32m    {[m
+[32m+[m[32m        while (!tls_client->is_active()) {[m
+[32m+[m
+[32m+[m[32m            if (tls_client->is_closed()) {[m
+[32m+[m[32m                throw std::runtime_error([m
+[32m+[m[32m                    "TLS connection closed" +[m
+[32m+[m[32m                    (callbacks->last_alert.empty()[m
+[32m+[m[32m                        ? std::string()[m
+[32m+[m[32m                        : " (alert: " + callbacks->last_alert + ")")[m
+[32m+[m[32m                );[m
+[32m+[m[32m            }[m
+[32m+[m
+[32m+[m[32m            feed_record(read_tls_record());[m
+[32m+[m
+[32m+[m[32m            // Например, здесь Botan может отправить Client Finished[m
+[32m+[m[32m            flush_tls_output();[m
+[32m+[m[32m        }[m
+[32m+[m[32m    }[m
+[32m+[m
+[32m+[m[32m    // Шифрование твоего пакета[m
+[32m+[m[32m    std::vector<uint8_t> encrypt_packet([m
+[32m+[m[32m        const std::vector<uint8_t>& packet[m
+[32m+[m[32m    )[m
+[32m+[m[32m    {[m
+[32m+[m[32m        if (!tls_client || !tls_client->is_active()) {[m
+[32m+[m[32m            throw std::runtime_error("TLS handshake not completed");[m
+[32m+[m[32m        }[m
+[32m+[m
+[32m+[m[32m        if (!callbacks->output.empty()) {[m
+[32m+[m[32m            throw std::runtime_error("Pending TLS output");[m
+[32m+[m[32m        }[m
+[32m+[m
+[32m+[m[32m        tls_client->send([m
+[32m+[m[32m            std::span<const uint8_t>([m
+[32m+[m[32m                packet.data(),[m
+[32m+[m[32m                packet.size()[m
+[32m+[m[32m            )[m
+[32m+[m[32m        );[m
+[32m+[m
+[32m+[m[32m        // Возвращаем готовые TLS Records[m
+[32m+[m[32m        return callbacks->take_output();[m
+[32m+[m[32m    }[m
+[32m+[m
+[32m+[m[32m    // Получение и расшифровка ответа сервера[m
+[32m+[m[32m    std::vector<uint8_t> decrypt_response()[m
+[32m+[m[32m    {[m
+[32m+[m[32m        if (!tls_client || !tls_client->is_active()) {[m
+[32m+[m[32m            throw std::runtime_error("TLS connection is not active");[m
+[32m+[m[32m        }[m
+[32m+[m
+[32m+[m[32m        // Читаем, пока не получим application data[m
+[32m+[m[32m        while (callbacks->received.empty()) {[m
+[32m+[m
+[32m+[m[32m            if (tls_client->is_closed()) {[m
+[32m+[m[32m                throw std::runtime_error("TLS connection closed");[m
+[32m+[m[32m            }[m
+[32m+[m
+[32m+[m[32m            feed_record(read_tls_record());[m
+[32m+[m
+[32m+[m[32m            // Отправляем возможные TLS control messages[m
+[32m+[m[32m            flush_tls_output();[m
+[32m+[m[32m        }[m
+[32m+[m
+[32m+[m[32m        // Возвращаем уже расшифрованные данные[m
+[32m+[m[32m        return callbacks->take_received();[m
+[32m+[m[32m    }[m
+[32m+[m
+[32m+[m[32m    void send_packet(const std::vector<uint8_t>& packet)[m
+[32m+[m[32m    {[m
+[32m+[m[32m        auto encrypted = encrypt_packet(packet);[m
+[32m+[m
+[32m+[m[32m        if (!encrypted.empty()) {[m
+[32m+[m[32m            asio::write(socket, asio::buffer(encrypted));[m
+[32m+[m[32m        }[m
+[32m+[m[32m    }[m
+[32m+[m[32m};[m
+[1mdiff --git a/includes/tools.hpp b/include/tools.hpp[m
+[1msimilarity index 68%[m
+[1mrename from includes/tools.hpp[m
+[1mrename to include/tools.hpp[m
+[1mindex 5f4cf10..ce133af 100644[m
+[1m--- a/includes/tools.hpp[m
+[1m+++ b/include/tools.hpp[m
+[36m@@ -1,4 +1,6 @@[m
+ [m
+[32m+[m[32m#include <cstdint>[m
+[32m+[m[32m#include <vector>[m
+ template <typename intTyp>[m
+ struct por [m
+ {[m
+[36m@@ -23,3 +25,13 @@[m [muint32_t read_u32_be(const std::vector<uint8_t>& data, size_t pos)[m
+            (static_cast<uint32_t>(data.at(pos + 2)) << 8) |[m
+            (static_cast<uint32_t>(data.at(pos + 3)));[m
+ }[m
+[32m+[m[32mvoid print_bytes(std::vector<uint8_t>& packet_)[m
+[32m+[m[32m{[m
+[32m+[m[32m    for (uint8_t byte : packet_) {[m
+[32m+[m[32m        std::cout << std::hex[m
+[32m+[m[32m                  << std::uppercase[m
+[32m+[m[32m                  << std::setw(2)[m
+[32m+[m[32m                  << std::setfill('0')[m
+[32m+[m[32m                  << static_cast<int>(byte) << ' ';[m
+[32m+[m[32m    }[m
+[32m+[m[32m}[m
+[1mdiff --git a/main.cpp b/main.cpp[m
+[1mindex afa237a..8a82aae 100644[m
+[1m--- a/main.cpp[m
+[1m+++ b/main.cpp[m
+[36m@@ -3,6 +3,8 @@[m
+ #include <asio.hpp>[m
+ #include <asio/buffer.hpp>[m
+ #include <asio/impl/read.hpp>[m
+[32m+[m[32m#include <asio/io_context.hpp>[m
+[32m+[m[32m#include <asio/ip/tcp.hpp>[m
+ #include <cstdint>[m
+ #include <cstdlib>[m
+ #include <fstream>[m
+[36m@@ -13,81 +15,24 @@[m
+ #include <string>[m
+ #include <unordered_map>[m
+ #include <vector>[m
+[31m-#include "includes/tools.hpp"[m
+[31m-#include "includes/conf.hpp"[m
+[31m-[m
+ [m
+ using std::string;[m
+[32m+[m[32musing std::vector;[m[41m [m
+[32m+[m
+[32m+[m[32m#include "include/tools.hpp"[m
+[32m+[m[32m#include "include/conf.hpp"[m
+[32m+[m[32m#include "include/parsers.hpp"[m
+[32m+[m[32m#include "include/network.hpp"[m
+[32m+[m[32m#include "include/tls.hpp"[m
+[32m+[m
+[32m+[m[32m#include <botan/auto_rng.h>[m
+[32m+[m[32m#include <botan/certstor.h>[m
+[32m+[m[32m#include <botan/certstor_system.h>[m
+[32m+[m[32m#include <botan/tls.h>[m
+[32m+[m[32m#include <botan/hex.h>[m
+[32m+[m
+ [m
+[31m-void conf_parser(MmaFramerConfig& conf, string file_path)[m
+[31m-{[m
+[31m-    std::ifstream file(file_path);[m
+[31m-    if (!file.is_open()) {[m
+[31m-        std::cerr << "Не удолось открыть файл\n";[m
+[31m-        std::exit(EXIT_FAILURE); [m
+[31m-    }[m
+[31m-    std::string line;[m
+[31m-    std::unordered_map<string, [m
+[31m-        std::function<void(MmaFramerConfig&, uint32_t&)>> handler =[m
+[31m-    {[m
+[31m-        {"header_length", [](MmaFramerConfig& conf, uint32_t& value)[m
+[31m-            {conf.header_length = value;}},[m
+[31m-[m
+[31m-        {"big_bytes_config.payload", [](MmaFramerConfig& conf, uint32_t& value)[m
+[31m-            {conf.big_bytes_config.payload = value;}},[m
+[31m-        {"big_bytes_config.options", [](MmaFramerConfig& conf, uint32_t& value)[m
+[31m-            {conf.big_bytes_config.options = value;}},[m
+[31m-        {"big_bytes_config.req_id", [](MmaFramerConfig& conf, uint32_t& value)[m
+[31m-            {conf.big_bytes_config.route = value;}},[m
+[31m-[m
+[31m-        {"body_orders.payload", [](MmaFramerConfig& conf, uint32_t& value)[m
+[31m-            {conf.body_orders.payload = value;}},[m
+[31m-        {"body_orders.options", [](MmaFramerConfig& conf, uint32_t& value)[m
+[31m-            {conf.body_orders.options = value;}},[m
+[31m-        {"body_orders.route", [](MmaFramerConfig& conf, uint32_t& value)[m
+[31m-            {conf.body_orders.route = value;}},[m
+[31m-[m
+[31m-        {"max_message_length", [](MmaFramerConfig& conf, uint32_t& value)[m
+[31m-            {conf.max_message_length = value;}},[m
+[31m-[m
+[31m-        {"opcode_pos", [](MmaFramerConfig& conf, uint32_t& value)[m
+[31m-            {conf.opcode_pos = value;}},[m
+[31m-[m
+[31m-        {"options_count_pos", [](MmaFramerConfig& conf, uint32_t& value)[m
+[31m-            {conf.options_count_pos = value;}},[m
+[31m-[m
+[31m-        {"options_key_first", [](MmaFramerConfig& conf, uint32_t& value)[m
+[31m-            {conf.options_key_first = value;}},[m
+[31m-[m
+[31m-        {"options_len_order", [](MmaFramerConfig& conf, uint32_t& value)[m
+[31m-            {conf.options_len_order = value;}},[m
+[31m-        [m
+[31m-        {"payload_len_order", [](MmaFramerConfig& conf, uint32_t& value)[m
+[31m-            {conf.payload_len_order = value;}},[m
+[31m-[m
+[31m-        {"req_id_order", [](MmaFramerConfig& conf, uint32_t& value)[m
+[31m-            {conf.req_id_order = value;}},[m
+[31m-[m
+[31m-        {"route_len_pos", [](MmaFramerConfig& conf, uint32_t& value)[m
+[31m-            {conf.route_len_pos = value;}},[m
+[31m-[m
+[31m-        {"version_pos", [](MmaFramerConfig& conf, uint32_t& value)[m
+[31m-            {conf.version_pos = value;}}[m
+[31m-    };[m
+[31m-[m
+[31m-    while (std::getline(file, line)) [m
+[31m-    {[m
+[31m-        std::istringstream iss(line);[m
+[31m-        string key;[m
+[31m-        uint32_t value;[m
+[31m-        iss >> key >> value;[m
+[31m-[m
+[31m-        auto it = handler.find(key);[m
+[31m-        it->second(conf, value);[m
+[31m-        [m
+[31m-    }[m
+ [m
+[31m-};[m
+ std::vector<uint8_t> test_packet()[m
+ {[m
+     const string route = "POW";[m
+[36m@@ -113,58 +58,14 @@[m [mstd::vector<uint8_t> test_packet()[m
+     // Print packet[m
+     std::cout << "POW test packet (" << packet.size() << " bytes):\n";[m
+ [m
+[31m-    for (uint8_t byte : packet) {[m
+[31m-        std::cout << std::hex[m
+[31m-                  << std::uppercase[m
+[31m-                  << std::setw(2)[m
+[31m-                  << std::setfill('0')[m
+[31m-                  << static_cast<int>(byte) << ' ';[m
+[31m-    }[m
+[32m+[m[32m    print_bytes(packet);[m
+ [m
+     std::cout << std::dec << '\n';[m
+ [m
+     return packet;[m
+ }[m
+ [m
+[31m-void connect_(MmaFramerConfig& conf, string ip, uint16_t port, std::vector<uint8_t>& packet)[m
+[31m-{[m
+[31m-    asio::io_context io;[m
+[31m-[m
+[31m-    asio::ip::tcp::socket socket(io);[m
+[31m-[m
+[31m-    try [m
+[31m-    {[m
+[31m-        socket.connect({[m
+[31m-            asio::ip::make_address(ip),[m
+[31m-            port[m
+[31m-        });[m
+[31m-    } [m
+[31m-    catch (...) [m
+[31m-    {[m
+[31m-        std::cerr << "\n\nневерный ip или port \n";[m
+[31m-        std::cerr << "ip:   " << ip << "\n";[m
+[31m-        std::cerr << "port:    " << port << "\n\n\n";[m
+[31m-        [m
+[31m-        std::exit(EXIT_FAILURE); [m
+[31m-    }[m
+[31m-[m
+[31m-    asio::write(socket, asio::buffer(packet));[m
+[31m-    std::vector<uint8_t> header(conf.header_length);[m
+[31m-[m
+[31m-    asio::read(socket, asio::buffer(header));[m
+[31m-[m
+[31m-    uint32_t payload_len = read_u32_be(header,  header.size() - 12 + 4 * (conf.big_bytes_config.payload - 1));[m
+ [m
+[31m-    std::vector<uint8_t> response(payload_len);[m
+[31m-[m
+[31m-    asio::read(socket, asio::buffer(response));[m
+[31m-[m
+[31m-    for (uint8_t byte : response) {[m
+[31m-        std::cout << static_cast<char>(byte);[m
+[31m-    }[m
+[31m-[m
+[31m-    std::cout << '\n';[m
+[31m-}[m
+ [m
+ std::vector<uint8_t> new_packet(MmaFramerConfig& conf, uint8_t opcode, uint32_t req_id, string route,[m
+                 string payload, string options){[m
+[36m@@ -213,13 +114,7 @@[m [mstd::vector<uint8_t> new_packet(MmaFramerConfig& conf, uint8_t opcode, uint32_t[m
+     // Print packet[m
+     std::cout << "отправлен пакет (" << packet_.size() << " bytes):\n";[m
+ [m
+[31m-    for (uint8_t byte : packet_) {[m
+[31m-        std::cout << std::hex[m
+[31m-                  << std::uppercase[m
+[31m-                  << std::setw(2)[m
+[31m-                  << std::setfill('0')[m
+[31m-                  << static_cast<int>(byte) << ' ';[m
+[31m-    }[m
+[32m+[m[32m    print_bytes(packet_);[m
+ [m
+     std::cout << std::dec << '\n';[m
+ [m
+[36m@@ -228,14 +123,32 @@[m [mstd::vector<uint8_t> new_packet(MmaFramerConfig& conf, uint8_t opcode, uint32_t[m
+ [m
+ int main() {[m
+     std::cout << "\n";[m
+[32m+[m[41m    [m
+[32m+[m[32m    //Botan::AutoSeeded_RNG rng;[m
+[32m+[m
+[32m+[m[32m    std::cout << "\n";[m
+[32m+[m[32m/*[m
+[32m+[m[32m    // ХПЧ[m
+[32m+[m[32m    std::vector<uint8_t> client_hello =[m
+[32m+[m[32m        generate_client_hello("mma_server.com", 8080);[m
+[32m+[m[32m    print_bytes(client_hello);[m
+[32m+[m[41m    [m
+[32m+[m[32m    // хпч[m
+[32m+[m[32m*/[m
+ [m
+     MmaFramerConfig conf;[m
+     conf_parser(conf, "framer.cfg");[m
+[32m+[m
+[32m+[m[32m    TlsNetwork tls("0.0.0.0", 8080, conf, "mma.local", "/home/bichanus/tls-cert/fullchain.pem");[m
+[32m+[m[41m    [m
+[32m+[m[32m    tls.complete_tls_handshake();[m
+[32m+[m
+     std::vector<uint8_t> packet(29, 5);[m
+     packet = new_packet(conf, 2, 1, "POW", "21", "");[m
+ [m
+[31m-    connect_(conf, "0.0.0.0", 8080, packet);[m
+[32m+[m[32m    tls.send_packet(packet);[m
+     [m
+[32m+[m[32m    std::cout << "\n" << tls.HPChResponse(tls.decrypt_response());[m
+ [m
+     return 0;[m
+ }[m

@@ -1,3 +1,4 @@
+*.diff
 *.cfg
 build/
 main_alt.cpp

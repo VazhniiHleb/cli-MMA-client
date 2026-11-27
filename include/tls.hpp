@@ -10,6 +10,7 @@
 #include <asio/impl/read.hpp>
 #include <asio/registered_buffer.hpp>
 #include <botan/auto_rng.h>
+#include <botan/hex.h>
 #include <botan/certstor.h>
 #include <botan/certstor_system.h>
 #include <botan/credentials_manager.h>
@@ -310,3 +311,11 @@ public:
         }
     }
 };
+
+int rng (int entropy)
+{
+    Botan::AutoSeeded_RNG rng;
+    auto rand_bytes = rng.random_vec(entropy);
+
+    return std::stoi(Botan::hex_encode(rand_bytes));
+}
