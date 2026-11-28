@@ -24,7 +24,7 @@ using std::vector;
 #include "include/parsers.hpp"
 #include "include/network.hpp"
 #include "include/tls.hpp"
-#include "include/sli.hpp"
+#include "include/cli.hpp"
 
 #include <botan/auto_rng.h>
 #include <botan/certstor.h>
@@ -148,7 +148,13 @@ int main(int argc, char* argv[]) {
     tls.complete_tls_handshake();
 
     std::vector<uint8_t> packet;
-    packet = new_packet(conf, 2, 1, "POW", "21", {{"pow", "2"}});
+    packet = new_packet(conf,
+            std::stoi(cli.get("opcode", "2")),
+            1,
+            cli.get("r", "POW"),
+            cli.get("p", "21"),
+            {{cli.get("o_key", "pow"),
+            cli.get("o", "2")}});
 
     tls.send_packet(packet);
     

@@ -8,9 +8,14 @@ public:
         for (int i = 1; i < argc; ++i) {
             std::string arg = argv[i];
 
-            // Параметр --ключ значение
+            // Флаг: --флаг
             if (arg.starts_with("--")) {
-                std::string key = arg.substr(2);
+                flags[arg.substr(2)] = true;
+            }
+
+            // Параметр: -ключ значение
+            else if (arg.starts_with("-")) {
+                std::string key = arg.substr(1);
 
                 if (i + 1 < argc &&
                     !std::string(argv[i + 1]).starts_with("-")) {
@@ -19,14 +24,8 @@ public:
                     options[key] = "";
                 }
             }
-            // Флаг -флаг
-            else if (arg.starts_with("-")) {
-                std::string flag = arg.substr(1);
-                flags[flag] = true;
-            }
         }
     }
-
     std::string get(const std::string& key,
                     const std::string& defaultValue = "") const {
         auto it = options.find(key);
