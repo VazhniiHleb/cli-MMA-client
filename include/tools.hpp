@@ -1,4 +1,4 @@
-
+#include <sstream>
 #include <cstdint>
 #include <vector>
 template <typename intTyp>
@@ -34,4 +34,20 @@ void print_bytes(std::vector<uint8_t>& packet_)
                   << std::setfill('0')
                   << static_cast<int>(byte) << ' ';
     }
+}
+
+template<typename T>
+std::string vector_to_string(const std::vector<T>& vec)
+{
+    std::ostringstream oss;
+
+    for (size_t i = 0; i < vec.size(); ++i)
+    {
+        if (i > 0)
+            oss << ' ';
+
+        oss << vec[i];
+    }
+
+    return oss.str();
 }

@@ -12,6 +12,7 @@
 #include <iostream>
 #include <iomanip>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -19,19 +20,20 @@
 using std::string;
 using std::vector; 
 
-#include "include/tools.hpp"
-#include "include/conf.hpp"
-#include "include/parsers.hpp"
-#include "include/network.hpp"
-#include "include/tls.hpp"
-#include "include/cli.hpp"
-
 #include <botan/auto_rng.h>
 #include <botan/certstor.h>
 #include <botan/certstor_system.h>
 #include <botan/tls.h>
 #include <botan/hex.h>
 
+#include "include/tools.hpp"
+#include "include/conf.hpp"
+#include "include/parsers.hpp"
+#include "include/network.hpp"
+#include "include/tls.hpp"
+#include "include/cli.hpp"
+#include "include/html_ui.hpp"
+#include "include/executors.hpp"
 
 
 std::vector<uint8_t> test_packet()
@@ -129,36 +131,23 @@ int main(int argc, char* argv[]) {
 
     CLIParser cli(argc, argv);
     
-    std::cout << "\n\n";
-
     MmaFramerConfig conf;
-
     conf_parser(conf, cli.get("conf-patch", "framer.cfg"));
 
-    TlsNetwork tls(
+    MMAclient client(cli, conf);
+    if (cli.hasFlag("tls")) 
+    {
+        client.run_tls();
+    }
+    else 
+    {
+        client.run();
+    }
+    client.run_tls();
 
-         cli.get("ip", "127.0.0.1"), 
-         static_cast<uint16_t>(std::stoi(cli.get("port", "8080"))),
-         conf,
-         cli.get("host-name", "mma.local"),
-         cli.get("cert", "/home/bichanus/tls-cert/fullchain.pem")
+    if (!export_html(exchanges, "benchmark.html"))
+    {
+        std::cerr << "Failed to export HTML\n";
+    }
 
-         );
-    
-    tls.complete_tls_handshake();
-
-    std::vector<uint8_t> packet;
-    packet = new_packet(conf,
-            std::stoi(cli.get("opcode", "2")),
-            1,
-            cli.get("r", "POW"),
-            cli.get("p", "21"),
-            {{cli.get("o_key", "pow"),
-            cli.get("o", "2")}});
-
-    tls.send_packet(packet);
-    
-    std::cout << "\n" << tls.HPChResponse(tls.decrypt_response());
-
-    return 0;
 }

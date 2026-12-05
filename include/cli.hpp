@@ -25,6 +25,7 @@ public:
                 }
             }
         }
+        std::cout << "\n\n";
     }
     std::string get(const std::string& key,
                     const std::string& defaultValue = "") const {
